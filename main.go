@@ -61,6 +61,11 @@ func readPasswordsFromFile(filePath string) {
 		passwordList = append(passwordList, password)
 	}
 
+	// Reverse so we can start with the latest password first
+	for i, j := 0, len(passwordList)-1; i < j; i, j = i+1, j-1 {
+		passwordList[i], passwordList[j] = passwordList[j], passwordList[i]
+	}
+
 	_ = readFile.Close()
 }
 
