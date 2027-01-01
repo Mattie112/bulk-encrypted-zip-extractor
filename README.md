@@ -12,4 +12,6 @@ A small script that uses 7Z binary to extract multiple zip/rar/7z files getting 
 
 # Compile:
 
+Requires Go 1.27.5 or newer (Go 1.21+ downloads the right toolchain automatically).
+
 - `go build -trimpath .`
