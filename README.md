@@ -1,6 +1,6 @@
 # bulk-encrypted-zip-extractor
 
-A small script that uses 7Z binary to extract multiple zip/rar/7z files getting passwords from a password.txt file
+A small script that uses 7Z binary to extract multiple zip/rar/7z files getting passwords from a passwords.txt file
 
 # Requirements
 
@@ -8,7 +8,17 @@ A small script that uses 7Z binary to extract multiple zip/rar/7z files getting 
 
 # Usage:
 
-- `./bulk-encrypted-zip-extractor <dir_with_zip_files> <path_to_7zz> <path_to_passwords.txt> <true/false (delete zip after extracting>`
+- `./bulk-encrypted-zip-extractor <dir_with_archives> <path_to_7zz> <path_to_passwords.txt> [true|false]`
+
+The last argument is optional: `true` deletes each archive, with all its volumes, after it was extracted.
+
+- `passwords.txt` holds one password per line. The last line is tried first, and no password is tried last.
+- Files are extracted into `<dir_with_archives>`. A file that already exists there is replaced, but only once an archive was extracted completely.
+- Split archives (`.7z.001`, `.part1.rar`, `.r00`, `.z01`) are extracted once, starting at the first volume.
+- An archive that takes longer than 5 minutes is skipped.
+- Passwords are printed, so you can see which one belongs to which archive.
+
+The exit code is `0` if everything was extracted, `1` if something failed and `2` for wrong arguments.
 
 # Compile:
 
