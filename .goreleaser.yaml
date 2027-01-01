@@ -16,8 +16,6 @@ archives:
 checksum:
   name_template: checksums.txt
 
-# release-please writes the changelog and creates the release
+# The release and its notes are made by hand on GitHub
 changelog:
   disable: true
-release:
-  mode: keep-existing

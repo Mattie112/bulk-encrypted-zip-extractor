@@ -32,4 +32,6 @@ Requires Go 1.27.5 or newer (Go 1.21+ downloads the right toolchain automaticall
 
 # Releasing
 
-Releases are made by [release-please](https://github.com/googleapis/release-please), based on the titles of merged pull requests. Use `fix: ...` for a bug fix and `feat: ...` for a new feature; other titles, such as `chore: ...` or `ci: ...`, do not cause a release. Merging the release pull request publishes the version and its binaries.
+On GitHub: **Releases**, *Draft a new release*, create a tag such as `v0.1.0`, Publish. The workflow builds the binaries with the version from the tag and attaches them to the release.
+
+A tag with a suffix, such as `v0.1.0-rc1`, is marked as a pre-release.
