@@ -132,3 +132,104 @@ func TestRun(t *testing.T) {
 		}
 	})
 }
+
+func TestProtectInputs(t *testing.T) {
+	for _, target := range []string{"b.zip", "a.7z.002", "orphan.r00", "config/passwords.txt"} {
+		t.Run(target, func(t *testing.T) {
+			e := newFakeExtractor(t)
+			passwords := write(t, e.dir, "config/passwords.txt", "right")
+			write(t, e.dir, "a.7z.001", "0.txt "+target)
+			write(t, e.dir, "a.7z.002", "volume")
+			write(t, e.dir, "orphan.r00", "orphan")
+			write(t, e.dir, "b.zip", "next.txt")
+			if code := run([]string{e.dir, e.binPath, passwords}); code != exitFailed {
+				t.Fatalf("exit code = %d, want failure", code)
+			}
+			assertContent(t, e.dir, "config/passwords.txt", "right")
+			assertContent(t, e.dir, "a.7z.002", "volume")
+			assertContent(t, e.dir, "orphan.r00", "orphan")
+			assertContent(t, e.dir, "b.zip", "next.txt")
+			assertContent(t, e.dir, "next.txt", "extracted")
+			if _, err := os.Stat(filepath.Join(e.dir, "0.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected partial output: %v", err)
+			}
+			assertNoTempDirs(t, e.dir)
+		})
+	}
+}
+
+func TestKeepAmbiguousVolumes(t *testing.T) {
+	e := newFakeExtractor(t)
+	passwords := write(t, t.TempDir(), "passwords.txt", "right")
+	files := []string{
+		"b.part1.rar", "b.part01.rar", "b.part02.rar",
+		"c.7z.001", "c.7z.003",
+		"d.part01.rar", "d.part2.rar",
+	}
+	for _, name := range files {
+		write(t, e.dir, name, "data.txt")
+	}
+	if code := run([]string{e.dir, e.binPath, passwords, "true"}); code != exitOK {
+		t.Fatalf("exit code = %d", code)
+	}
+	for _, name := range files {
+		assertContent(t, e.dir, name, "data.txt")
+	}
+	assertContent(t, e.dir, "data.txt", "extracted")
+}
+
+func TestDeleteMultipartArchives(t *testing.T) {
+	e := newFakeExtractor(t)
+	passwords := write(t, t.TempDir(), "passwords.txt", "right")
+	parts := []string{
+		"a.part1.rar", "a.part2.rar", "a.part3.rar",
+		"b.rar", "b.r00", "b.r01",
+		"c.zip", "c.z01",
+	}
+	for _, part := range parts {
+		write(t, e.dir, part, "data.txt")
+	}
+	if code := run([]string{e.dir, e.binPath, passwords, "true"}); code != exitOK {
+		t.Fatalf("exit code = %d", code)
+	}
+	assertContent(t, e.dir, "data.txt", "extracted")
+	for _, part := range parts {
+		if _, err := os.Stat(filepath.Join(e.dir, part)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("expected removal of %s, got %v", part, err)
+		}
+	}
+}
+
+func TestDeleteArchivesWithSharedOutput(t *testing.T) {
+	e := newFakeExtractor(t)
+	passwords := write(t, t.TempDir(), "passwords.txt", "right")
+	for _, name := range []string{"a.zip", "b.zip", "c.zip", "d.zip", "e.zip", "f.zip"} {
+		write(t, e.dir, name, "readme.txt")
+	}
+	if code := run([]string{e.dir, e.binPath, passwords, "true"}); code != exitOK {
+		t.Fatalf("exit code = %d", code)
+	}
+	assertContent(t, e.dir, "readme.txt", "extracted")
+	entries, err := os.ReadDir(e.dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected only readme.txt, got %v, %v", entries, err)
+	}
+}
+
+func TestDanglingSymlinkOnlyFailsThatArchive(t *testing.T) {
+	e := newFakeExtractor(t)
+	passwords := write(t, t.TempDir(), "passwords.txt", "right")
+	broken := filepath.Join(e.dir, "broken.zip")
+	if err := os.Symlink("missing.zip", broken); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	write(t, e.dir, "good.zip", "readme.txt")
+	if code := run([]string{e.dir, e.binPath, passwords, "true"}); code != exitFailed {
+		t.Fatalf("exit code = %d, want failure", code)
+	}
+	assertContent(t, e.dir, "readme.txt", "extracted")
+	if _, err := os.Readlink(broken); err != nil {
+		t.Fatalf("expected broken link to remain: %v", err)
+	}
+	assertNoTempDirs(t, e.dir)
+}

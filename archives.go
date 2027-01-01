@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -18,6 +19,7 @@ var (
 type archive struct {
 	name         string
 	otherVolumes []string
+	ambiguous    bool
 }
 
 // findArchives picks the archives out of a list of file names. Volumes of a set
@@ -25,6 +27,7 @@ type archive struct {
 func findArchives(names []string) []archive {
 	var archives []archive
 	var sets []string
+	starts := map[string]int{}
 	others := map[string][]string{}
 
 	for _, name := range names {
@@ -34,11 +37,13 @@ func findArchives(names []string) []archive {
 		case first:
 			archives = append(archives, archive{name: name})
 			sets = append(sets, set)
+			starts[set]++
 		default:
 			others[set] = append(others[set], name)
 		}
 	}
 	for i := range archives {
+		archives[i].ambiguous = starts[sets[i]] > 1
 		archives[i].otherVolumes = others[sets[i]]
 	}
 	return archives
@@ -69,4 +74,37 @@ func classify(name string) (set string, first bool) {
 		return stem + "|7z", true
 	}
 	return "", false
+}
+
+func (a archive) canDelete() bool {
+	if a.ambiguous {
+		return false
+	}
+	if len(a.otherVolumes) == 0 {
+		return true
+	}
+
+	pattern := numberedVolume
+	if rarPart.MatchString(a.name) {
+		pattern = rarPart
+	}
+	first := pattern.FindStringSubmatch(a.name)
+	if first == nil {
+		// Legacy .rar/.r00 and .zip/.z01 sets are grouped by basename.
+		return true
+	}
+	numbers := make(map[string]bool)
+	for _, name := range a.otherVolumes {
+		part := pattern.FindStringSubmatch(name)
+		if part == nil {
+			return false
+		}
+		numbers[part[2]] = true
+	}
+	for i := range a.otherVolumes {
+		if !numbers[fmt.Sprintf("%0*d", len(first[2]), i+2)] {
+			return false
+		}
+	}
+	return true
 }

@@ -93,14 +93,19 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 		return 0, err
 	}
 
+	inputs := []string{binPath, cfg.passwordPath}
 	var names []string
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if set, _ := classify(entry.Name()); !entry.IsDir() && set != "" {
+			inputs = append(inputs, filepath.Join(cfg.dir, entry.Name()))
 			names = append(names, entry.Name())
 		}
 	}
 
-	e := extractor{binPath: binPath, dir: cfg.dir, passwords: passwords, timeout: 300 * time.Second}
+	e := extractor{
+		binPath: binPath, dir: cfg.dir, passwords: passwords,
+		timeout: 300 * time.Second, inputs: inputs,
+	}
 	failed := 0
 	for _, a := range findArchives(names) {
 		file := filepath.Join(cfg.dir, a.name)
@@ -116,8 +121,12 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 		}
 		fmt.Printf("Extract complete of %s with password `%s`\n", file, used)
 		if cfg.del {
-			fmt.Println("Extract OK, removing file")
-			deleteArchive(cfg.dir, a)
+			if a.canDelete() {
+				fmt.Println("Extract OK, removing file")
+				deleteArchive(cfg.dir, a)
+			} else {
+				fmt.Printf("Keeping %s: ambiguous volume set\n", file)
+			}
 		}
 		fmt.Printf("Extract succeeded of file %s\n", file)
 	}

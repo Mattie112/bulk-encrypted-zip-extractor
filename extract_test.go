@@ -152,6 +152,7 @@ func TestConflictsMoveNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newFakeExtractor(t, "right")
 			archive := write(t, e.dir, "z.zip", tt.contents)
+			e.inputs = []string{archive}
 			write(t, e.dir, tt.existing, "keep")
 
 			if _, err := e.extract(context.Background(), archive); err == nil {
@@ -205,5 +206,36 @@ func TestReal7zip(t *testing.T) {
 			}
 			assertContent(t, dir, "data.txt", "from archive")
 		})
+	}
+}
+
+func TestRealSplitArchive(t *testing.T) {
+	bin, err := exec.LookPath("7zz")
+	if err != nil {
+		bin, err = exec.LookPath("7z")
+		if err != nil {
+			t.Skip("no 7zz or 7z in PATH")
+		}
+	}
+	dir := t.TempDir()
+	data := strings.Repeat("data", 1024)
+	source := write(t, t.TempDir(), "payload.txt", data)
+	archive := filepath.Join(dir, "split.7z")
+	if out, err := exec.Command(bin, "a", "-mx=0", "-v1k", archive, source).CombinedOutput(); err != nil {
+		t.Fatalf("creating split archive: %v\n%s", err, out)
+	}
+	parts, err := filepath.Glob(archive + ".*")
+	if err != nil || len(parts) < 2 {
+		t.Fatalf("expected multiple volumes, got %v, %v", parts, err)
+	}
+	passwords := write(t, t.TempDir(), "p.txt", "unused")
+	if code := run([]string{dir, bin, passwords, "true"}); code != exitOK {
+		t.Fatalf("exit code = %d", code)
+	}
+	assertContent(t, dir, "payload.txt", data)
+	for _, part := range parts {
+		if _, err := os.Stat(part); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("expected removal of %s, got %v", part, err)
+		}
 	}
 }

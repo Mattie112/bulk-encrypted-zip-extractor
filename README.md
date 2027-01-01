@@ -14,11 +14,11 @@ Get the binary for your system from the [releases page](https://github.com/Matti
 
 - `./bulk-encrypted-zip-extractor <dir_with_archives> <path_to_7zz> <path_to_passwords.txt> [true|false]`
 
-The last argument is optional: `true` deletes each archive, with all its volumes, after it was extracted.
+The last argument is optional: `true` deletes successfully extracted archives. Multipart cleanup uses filenames only. For `.7z.001` and `.part1.rar` style sets, duplicate starts, gaps or inconsistent padding cause the tool to keep the set and print a warning. For legacy `.rar` and `.zip` archives, all matching `.rNN` or `.zNN` files are deleted too, even if they are leftovers from another download.
 
 - If `<path_to_7zz>` does not exist, `7zz` is looked up in your `PATH` and then in `<dir_with_archives>`.
 - `passwords.txt` holds one password per line. The last line is tried first, and no password is tried last.
-- Files are extracted into `<dir_with_archives>`. A file that already exists there is replaced, but only once an archive was extracted completely.
+- Files are extracted into `<dir_with_archives>`. An output that would overwrite an existing input archive, volume, password file or 7-Zip binary fails the entire archive before any files are moved. Any other file that already exists there is replaced, but only once an archive was extracted completely.
 - Split archives (`.7z.001`, `.part1.rar`, `.r00`, `.z01`) are extracted once, starting at the first volume.
 - An archive that takes longer than 5 minutes is skipped.
 - Passwords are printed, so you can see which one belongs to which archive.

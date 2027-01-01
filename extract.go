@@ -15,7 +15,19 @@ var (
 	errNoPassword = errors.New("no password worked, or the archive is damaged")
 )
 
+// Deleted archives can have their inode reused by later output files.
+func isInput(path string, existing os.FileInfo, inputs []string) bool {
+	for _, input := range inputs {
+		info, err := os.Stat(input)
+		if err == nil && (input == path || os.SameFile(info, existing)) {
+			return true
+		}
+	}
+	return false
+}
+
 type extractor struct {
+	inputs    []string
 	binPath   string
 	dir       string // where the extracted files end up
 	passwords []string
@@ -67,19 +79,15 @@ func (e extractor) tryPassword(ctx context.Context, archive, password string) er
 		}
 		return fmt.Errorf("could not run %s: %w", e.binPath, err)
 	}
-	return moveContents(tmp, e.dir, archive)
+	return moveContents(tmp, e.dir, e.inputs)
 }
 
 type move struct{ from, to string }
 
 // moveContents moves everything in src to dst, merging directories and replacing
 // existing files. All conflicts are found before the first file is moved.
-func moveContents(src, dst, archive string) error {
-	archiveInfo, err := os.Stat(archive)
-	if err != nil {
-		return err
-	}
-	moves, err := planMoves(src, dst, archiveInfo)
+func moveContents(src, dst string, inputs []string) error {
+	moves, err := planMoves(src, dst, inputs)
 	if err != nil {
 		return err
 	}
@@ -91,7 +99,7 @@ func moveContents(src, dst, archive string) error {
 	return nil
 }
 
-func planMoves(src, dst string, archive os.FileInfo) ([]move, error) {
+func planMoves(src, dst string, inputs []string) ([]move, error) {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return nil, err
@@ -108,15 +116,15 @@ func planMoves(src, dst string, archive os.FileInfo) ([]move, error) {
 		case err != nil:
 			return nil, err
 		case entry.IsDir() && existing.IsDir():
-			nested, err := planMoves(m.from, m.to, archive)
+			nested, err := planMoves(m.from, m.to, inputs)
 			if err != nil {
 				return nil, err
 			}
 			moves = append(moves, nested...)
 		case entry.IsDir() || existing.IsDir():
 			return nil, fmt.Errorf("%s is in the way: one is a directory and the other is not", m.to)
-		case os.SameFile(existing, archive):
-			return nil, fmt.Errorf("the archive contains a file with its own name: %s", m.to)
+		case isInput(m.to, existing, inputs):
+			return nil, fmt.Errorf("refusing to overwrite an input file: %s", m.to)
 		default:
 			moves = append(moves, m)
 		}
