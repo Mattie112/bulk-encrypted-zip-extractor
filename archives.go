@@ -76,8 +76,6 @@ func classify(name string) (set string, first bool) {
 	return "", false
 }
 
-// A plain ZIP or RAR may be unrelated to nearby .z01 or .r00 files.
-// Only clean up multipart sets with explicit, consecutive part numbers.
 func (a archive) canDelete() bool {
 	if a.ambiguous {
 		return false
@@ -92,7 +90,8 @@ func (a archive) canDelete() bool {
 	}
 	first := pattern.FindStringSubmatch(a.name)
 	if first == nil {
-		return false
+		// Legacy .rar/.r00 and .zip/.z01 sets are grouped by basename.
+		return true
 	}
 	numbers := make(map[string]bool)
 	for _, name := range a.otherVolumes {

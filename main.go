@@ -93,18 +93,11 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 		return 0, err
 	}
 
-	inputs := protectedFiles{}
-	for _, path := range []string{binPath, cfg.passwordPath} {
-		if err := inputs.add(path); err != nil {
-			return 0, err
-		}
-	}
+	inputs := []string{binPath, cfg.passwordPath}
 	var names []string
 	for _, entry := range entries {
 		if set, _ := classify(entry.Name()); !entry.IsDir() && set != "" {
-			if err := inputs.add(filepath.Join(cfg.dir, entry.Name())); err != nil {
-				return 0, err
-			}
+			inputs = append(inputs, filepath.Join(cfg.dir, entry.Name()))
 			names = append(names, entry.Name())
 		}
 	}
@@ -129,6 +122,7 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 		fmt.Printf("Extract complete of %s with password `%s`\n", file, used)
 		if cfg.del {
 			if a.canDelete() {
+				fmt.Println("Extract OK, removing file")
 				deleteArchive(cfg.dir, a)
 			} else {
 				fmt.Printf("Keeping %s: ambiguous volume set\n", file)

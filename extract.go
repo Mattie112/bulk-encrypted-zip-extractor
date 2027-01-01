@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"time"
 )
 
@@ -16,32 +15,19 @@ var (
 	errNoPassword = errors.New("no password worked, or the archive is damaged")
 )
 
-type protectedFiles []os.FileInfo
-
-func (p *protectedFiles) add(path string) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	*p = append(*p, info)
-	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Stat(path)
-		if err != nil {
-			return err
+// Deleted archives can have their inode reused by later output files.
+func isInput(path string, existing os.FileInfo, inputs []string) bool {
+	for _, input := range inputs {
+		info, err := os.Stat(input)
+		if err == nil && (input == path || os.SameFile(info, existing)) {
+			return true
 		}
-		*p = append(*p, target)
 	}
-	return nil
-}
-
-func (p protectedFiles) contains(info os.FileInfo) bool {
-	return slices.ContainsFunc(p, func(input os.FileInfo) bool {
-		return os.SameFile(info, input)
-	})
+	return false
 }
 
 type extractor struct {
-	inputs    protectedFiles
+	inputs    []string
 	binPath   string
 	dir       string // where the extracted files end up
 	passwords []string
@@ -93,20 +79,14 @@ func (e extractor) tryPassword(ctx context.Context, archive, password string) er
 		}
 		return fmt.Errorf("could not run %s: %w", e.binPath, err)
 	}
-	inputs := e.inputs
-	if inputs == nil {
-		if err := inputs.add(archive); err != nil {
-			return err
-		}
-	}
-	return moveContents(tmp, e.dir, inputs)
+	return moveContents(tmp, e.dir, e.inputs)
 }
 
 type move struct{ from, to string }
 
 // moveContents moves everything in src to dst, merging directories and replacing
 // existing files. All conflicts are found before the first file is moved.
-func moveContents(src, dst string, inputs protectedFiles) error {
+func moveContents(src, dst string, inputs []string) error {
 	moves, err := planMoves(src, dst, inputs)
 	if err != nil {
 		return err
@@ -119,7 +99,7 @@ func moveContents(src, dst string, inputs protectedFiles) error {
 	return nil
 }
 
-func planMoves(src, dst string, inputs protectedFiles) ([]move, error) {
+func planMoves(src, dst string, inputs []string) ([]move, error) {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return nil, err
@@ -143,7 +123,7 @@ func planMoves(src, dst string, inputs protectedFiles) ([]move, error) {
 			moves = append(moves, nested...)
 		case entry.IsDir() || existing.IsDir():
 			return nil, fmt.Errorf("%s is in the way: one is a directory and the other is not", m.to)
-		case inputs.contains(existing):
+		case isInput(m.to, existing, inputs):
 			return nil, fmt.Errorf("refusing to overwrite an input file: %s", m.to)
 		default:
 			moves = append(moves, m)

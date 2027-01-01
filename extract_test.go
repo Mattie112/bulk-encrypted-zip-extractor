@@ -152,6 +152,7 @@ func TestConflictsMoveNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newFakeExtractor(t, "right")
 			archive := write(t, e.dir, "z.zip", tt.contents)
+			e.inputs = []string{archive}
 			write(t, e.dir, tt.existing, "keep")
 
 			if _, err := e.extract(context.Background(), archive); err == nil {
