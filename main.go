@@ -22,6 +22,9 @@ const (
 	exitUsage  = 2
 )
 
+// version is set by GoReleaser
+var version = "dev"
+
 type config struct {
 	dir          string
 	binPath      string
@@ -34,6 +37,10 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println(version)
+		return exitOK
+	}
 	cfg, err := parseArgs(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
