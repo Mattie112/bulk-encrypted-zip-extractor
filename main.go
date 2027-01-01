@@ -4,11 +4,12 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -33,12 +34,17 @@ func main() {
 	}
 	checkBinary()
 	readPasswordsFromFile(passwordPath)
+
+	// Stop cleanly on Ctrl-C, so no temporary directories are left behind
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	e := extractor{binPath: BinPath, dir: path, passwords: passwordList, timeout: 300 * time.Second}
 	files, _ := os.ReadDir(path)
 	for _, file := range files {
 		for _, ext := range getSupportedExtensions() {
-			if strings.Contains(file.Name(), ext) {
-				//fmt.Println(file.Name(), file.Type().String())
-				extractFile(path + "/" + file.Name())
+			if ctx.Err() == nil && strings.Contains(file.Name(), ext) {
+				extractFile(ctx, e, filepath.Join(path, file.Name()))
 			}
 		}
 	}
@@ -57,7 +63,7 @@ func readPasswordsFromFile(filePath string) {
 
 	for fileScanner.Scan() {
 		password := fileScanner.Text()
-		fmt.Println(fmt.Sprintf("Found password: '%s'", password))
+		fmt.Printf("Found password: '%s'\n", password)
 		passwordList = append(passwordList, password)
 	}
 
@@ -69,41 +75,23 @@ func readPasswordsFromFile(filePath string) {
 	_ = readFile.Close()
 }
 
-func extractFile(filePath string) {
+func extractFile(ctx context.Context, e extractor, filePath string) {
 	fmt.Println("Starting the extraction of: " + filePath)
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
-	defer cancel()
-	extractOk := false
 
-	for _, password := range passwordList {
-		// fmt.Println(fmt.Sprintf("Trying %s with '%s'", filePath, password))
-		args := []string{"x", fmt.Sprintf("-p%s", password), fmt.Sprintf("-o%s", path), "-y", filePath}
-		cmd := exec.CommandContext(ctx, BinPath, args...)
-		err := cmd.Run()
-		if err == nil {
-			fmt.Println(fmt.Sprintf("Extract complete of %s with password `%s`", filePath, password))
-			extractOk = true
-			if del {
-				fmt.Println("Extract OK, removing file")
-				err := os.Remove(filePath)
-				if err != nil {
-					fmt.Println(fmt.Sprintf("Could not delete %s, will continue", filePath))
-				}
-			}
-			break
-		}
-		if _, ok := err.(*exec.ExitError); ok {
-			//log.Printf("Exit Status: %d", exiterr.ExitCode())
-		} else {
-			log.Fatalf("cmd.Wait: %v", err)
+	password, err := e.extract(ctx, filePath)
+	if err != nil {
+		fmt.Printf("Extract failed of file %s: %v\n", filePath, err)
+		return
+	}
+	fmt.Printf("Extract complete of %s with password `%s`\n", filePath, password)
+
+	if del {
+		fmt.Println("Extract OK, removing file")
+		if err := os.Remove(filePath); err != nil {
+			fmt.Printf("Could not delete %s, will continue\n", filePath)
 		}
 	}
-
-	if extractOk {
-		fmt.Println(fmt.Sprintf("Extract succeeded of file %s", filePath))
-	} else {
-		fmt.Println(fmt.Sprintf("Extract failed of file %s", filePath))
-	}
+	fmt.Printf("Extract succeeded of file %s\n", filePath)
 }
 
 func checkBinary() {
