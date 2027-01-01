@@ -3,117 +3,166 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strings"
+	"slices"
 	"syscall"
 	"time"
 )
 
-var path = ""
-var BinPath = ""
-var passwordList = []string{""}
-var del = false
+const usage = "Usage: bulk-encrypted-zip-extractor <dir_with_archives> <path_to_7zz> <path_to_passwords.txt> [true|false: delete archives after extracting]"
+
+const (
+	exitOK     = 0
+	exitFailed = 1
+	exitUsage  = 2
+)
+
+type config struct {
+	dir          string
+	binPath      string
+	passwordPath string
+	del          bool
+}
 
 func main() {
-	argsWithoutProg := os.Args[1:]
-	if len(argsWithoutProg) < 3 {
-		fmt.Println("Use <dir_of_files> <path_to_7zz> <path_to_passwords.txt> <optional: delete>")
-	}
-	path = argsWithoutProg[0]
-	BinPath = argsWithoutProg[1]
-	passwordPath := argsWithoutProg[2]
-	delStr := argsWithoutProg[3]
+	os.Exit(run(os.Args[1:]))
+}
 
-	if delStr == "true" {
-		fmt.Println("Deletion has been activated!")
-		del = true
+func run(args []string) int {
+	cfg, err := parseArgs(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, usage)
+		return exitUsage
 	}
-	checkBinary()
-	readPasswordsFromFile(passwordPath)
 
 	// Stop cleanly on Ctrl-C, so no temporary directories are left behind
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	e := extractor{binPath: BinPath, dir: path, passwords: passwordList, timeout: 300 * time.Second}
-	files, _ := os.ReadDir(path)
-	for _, file := range files {
-		for _, ext := range getSupportedExtensions() {
-			if ctx.Err() == nil && strings.Contains(file.Name(), ext) {
-				extractFile(ctx, e, filepath.Join(path, file.Name()))
-			}
-		}
+	failed, err := extractAll(ctx, cfg)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		return exitFailed
+	}
+	if failed > 0 {
+		fmt.Printf("Done, %d archive(s) failed\n", failed)
+		return exitFailed
 	}
 	fmt.Println("Done")
+	return exitOK
 }
 
-func readPasswordsFromFile(filePath string) {
-	readFile, err := os.Open(filePath)
+func parseArgs(args []string) (config, error) {
+	if len(args) < 3 {
+		return config{}, fmt.Errorf("expected at least 3 arguments, got %d", len(args))
+	}
+	cfg := config{dir: args[0], binPath: args[1], passwordPath: args[2]}
+	cfg.del = len(args) > 3 && args[3] == "true"
+	return cfg, nil
+}
 
+// extractAll returns how many archives failed. An error means it could not do its
+// work at all, or was interrupted.
+func extractAll(ctx context.Context, cfg config) (int, error) {
+	if cfg.del {
+		fmt.Println("Deletion has been activated!")
+	}
+	entries, err := os.ReadDir(cfg.dir)
 	if err != nil {
-		fmt.Println(err)
+		return 0, err
 	}
-	fileScanner := bufio.NewScanner(readFile)
-
-	fileScanner.Split(bufio.ScanLines)
-
-	for fileScanner.Scan() {
-		password := fileScanner.Text()
-		fmt.Printf("Found password: '%s'\n", password)
-		passwordList = append(passwordList, password)
-	}
-
-	// Reverse so we can start with the latest password first
-	for i, j := 0, len(passwordList)-1; i < j; i, j = i+1, j-1 {
-		passwordList[i], passwordList[j] = passwordList[j], passwordList[i]
-	}
-
-	_ = readFile.Close()
-}
-
-func extractFile(ctx context.Context, e extractor, filePath string) {
-	fmt.Println("Starting the extraction of: " + filePath)
-
-	password, err := e.extract(ctx, filePath)
+	binPath, err := findBinary(cfg.binPath, cfg.dir)
 	if err != nil {
-		fmt.Printf("Extract failed of file %s: %v\n", filePath, err)
-		return
+		return 0, err
 	}
-	fmt.Printf("Extract complete of %s with password `%s`\n", filePath, password)
-
-	if del {
-		fmt.Println("Extract OK, removing file")
-		if err := os.Remove(filePath); err != nil {
-			fmt.Printf("Could not delete %s, will continue\n", filePath)
-		}
+	passwords, err := readPasswords(cfg.passwordPath)
+	if err != nil {
+		return 0, err
 	}
-	fmt.Printf("Extract succeeded of file %s\n", filePath)
-}
 
-func checkBinary() {
-	if BinPath != "" {
-		// Check if we already have a full path to the executeable
-		if _, err := os.Stat(BinPath); err == nil {
-			return
+	var names []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			names = append(names, entry.Name())
 		}
 	}
 
-	binPath, err := exec.LookPath("7zz")
-	if err == nil {
-		BinPath = binPath
-		return
+	e := extractor{binPath: binPath, dir: cfg.dir, passwords: passwords, timeout: 300 * time.Second}
+	failed := 0
+	for _, a := range findArchives(names) {
+		file := filepath.Join(cfg.dir, a.name)
+		fmt.Println("Starting the extraction of: " + file)
+		used, err := e.extract(ctx, file)
+		if ctx.Err() != nil {
+			return failed, errors.New("interrupted")
+		}
+		if err != nil {
+			fmt.Printf("Extract failed of file %s: %v\n", file, err)
+			failed++
+			continue
+		}
+		fmt.Printf("Extract complete of %s with password `%s`\n", file, used)
+		if cfg.del {
+			fmt.Println("Extract OK, removing file")
+			deleteArchive(cfg.dir, a)
+		}
+		fmt.Printf("Extract succeeded of file %s\n", file)
 	}
-	if _, err := os.Stat(filepath.Join(path, "7zz")); err == nil {
-		BinPath = filepath.Join(path, "7zz")
-		return
-	}
-	panic("Could not find 7zz binary")
+	return failed, nil
 }
 
-func getSupportedExtensions() []string {
-	return []string{".zip", ".rar", ".7z"}
+func deleteArchive(dir string, a archive) {
+	for _, name := range append([]string{a.name}, a.otherVolumes...) {
+		file := filepath.Join(dir, name)
+		if err := os.Remove(file); err != nil {
+			fmt.Printf("Could not delete %s, will continue: %v\n", file, err)
+		}
+	}
+}
+
+// readPasswords returns the newest (last) password first, and no password at the end.
+func readPasswords(filePath string) ([]string, error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+
+	passwords := []string{""}
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		fmt.Printf("Found password: '%s'\n", scanner.Text())
+		passwords = append(passwords, scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", filePath, err)
+	}
+	slices.Reverse(passwords)
+	return passwords, nil
+}
+
+// findBinary returns the given 7zz if it exists, and otherwise looks in PATH and dir.
+func findBinary(binPath, dir string) (string, error) {
+	if isFile(binPath) {
+		// Absolute, because a bare name would only be looked up in PATH
+		return filepath.Abs(binPath)
+	}
+	if found, err := exec.LookPath("7zz"); err == nil {
+		return found, nil
+	}
+	if inDir := filepath.Join(dir, "7zz"); isFile(inDir) {
+		return filepath.Abs(inDir)
+	}
+	return "", fmt.Errorf("could not find the 7zz binary at %q, in PATH or in %s", binPath, dir)
+}
+
+func isFile(name string) bool {
+	info, err := os.Stat(name)
+	return err == nil && !info.IsDir()
 }
