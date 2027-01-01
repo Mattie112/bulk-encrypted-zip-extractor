@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,6 +47,9 @@ func fake7zz(args []string) int {
 	}
 	if password != "right" {
 		return 2
+	}
+	if strings.HasSuffix(args[4], ".7z.001") {
+		fmt.Printf("\n--\nPath = %s\nType = Split\nVolumes = 2\n----\n", args[4])
 	}
 	return 0
 }
@@ -100,12 +104,12 @@ func TestExtractFindsPassword(t *testing.T) {
 	write(t, e.dir, "data.txt", "old")
 	write(t, e.dir, "sub/existing.txt", "keep")
 
-	password, err := e.extract(context.Background(), archive)
+	result, err := e.extract(context.Background(), archive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if password != "right" {
-		t.Errorf("password = %q, want %q", password, "right")
+	if result.password != "right" {
+		t.Errorf("password = %q, want %q", result.password, "right")
 	}
 	assertContent(t, e.dir, "data.txt", "extracted")
 	assertContent(t, e.dir, "sub/new.txt", "extracted")
@@ -205,5 +209,36 @@ func TestReal7zip(t *testing.T) {
 			}
 			assertContent(t, dir, "data.txt", "from archive")
 		})
+	}
+}
+
+func TestRealSplitArchive(t *testing.T) {
+	bin, err := exec.LookPath("7zz")
+	if err != nil {
+		bin, err = exec.LookPath("7z")
+		if err != nil {
+			t.Skip("no 7zz or 7z in PATH")
+		}
+	}
+	dir := t.TempDir()
+	data := strings.Repeat("data", 1024)
+	source := write(t, t.TempDir(), "payload.txt", data)
+	archive := filepath.Join(dir, "split.7z")
+	if out, err := exec.Command(bin, "a", "-mx=0", "-v1k", archive, source).CombinedOutput(); err != nil {
+		t.Fatalf("creating split archive: %v\n%s", err, out)
+	}
+	parts, err := filepath.Glob(archive + ".*")
+	if err != nil || len(parts) < 2 {
+		t.Fatalf("expected multiple volumes, got %v, %v", parts, err)
+	}
+	passwords := write(t, t.TempDir(), "p.txt", "unused")
+	if code := run([]string{dir, bin, passwords, "true"}); code != exitOK {
+		t.Fatalf("exit code = %d", code)
+	}
+	assertContent(t, dir, "payload.txt", data)
+	for _, part := range parts {
+		if _, err := os.Stat(part); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("expected removal of %s, got %v", part, err)
+		}
 	}
 }

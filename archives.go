@@ -18,6 +18,7 @@ var (
 type archive struct {
 	name         string
 	otherVolumes []string
+	ambiguous    bool
 }
 
 // findArchives picks the archives out of a list of file names. Volumes of a set
@@ -25,6 +26,7 @@ type archive struct {
 func findArchives(names []string) []archive {
 	var archives []archive
 	var sets []string
+	starts := map[string]int{}
 	others := map[string][]string{}
 
 	for _, name := range names {
@@ -34,11 +36,13 @@ func findArchives(names []string) []archive {
 		case first:
 			archives = append(archives, archive{name: name})
 			sets = append(sets, set)
+			starts[set]++
 		default:
 			others[set] = append(others[set], name)
 		}
 	}
 	for i := range archives {
+		archives[i].ambiguous = starts[sets[i]] > 1
 		archives[i].otherVolumes = others[sets[i]]
 	}
 	return archives

@@ -93,19 +93,31 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 		return 0, err
 	}
 
+	inputs := protectedFiles{}
+	for _, path := range []string{binPath, cfg.passwordPath} {
+		if err := inputs.add(path); err != nil {
+			return 0, err
+		}
+	}
 	var names []string
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if set, _ := classify(entry.Name()); !entry.IsDir() && set != "" {
+			if err := inputs.add(filepath.Join(cfg.dir, entry.Name())); err != nil {
+				return 0, err
+			}
 			names = append(names, entry.Name())
 		}
 	}
 
-	e := extractor{binPath: binPath, dir: cfg.dir, passwords: passwords, timeout: 300 * time.Second}
+	e := extractor{
+		binPath: binPath, dir: cfg.dir, passwords: passwords,
+		timeout: 300 * time.Second, inputs: inputs,
+	}
 	failed := 0
 	for _, a := range findArchives(names) {
 		file := filepath.Join(cfg.dir, a.name)
 		fmt.Println("Starting the extraction of: " + file)
-		used, err := e.extract(ctx, file)
+		result, err := e.extract(ctx, file)
 		if ctx.Err() != nil {
 			return failed, errors.New("interrupted")
 		}
@@ -114,10 +126,13 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 			failed++
 			continue
 		}
-		fmt.Printf("Extract complete of %s with password `%s`\n", file, used)
+		fmt.Printf("Extract complete of %s with password `%s`\n", file, result.password)
 		if cfg.del {
-			fmt.Println("Extract OK, removing file")
-			deleteArchive(cfg.dir, a)
+			if a.canDelete(result.volumes) {
+				deleteArchive(cfg.dir, a)
+			} else {
+				fmt.Printf("Keeping %s: ambiguous or unconfirmed volume set\n", file)
+			}
 		}
 		fmt.Printf("Extract succeeded of file %s\n", file)
 	}

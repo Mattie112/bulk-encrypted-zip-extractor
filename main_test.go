@@ -132,3 +132,49 @@ func TestRun(t *testing.T) {
 		}
 	})
 }
+
+func TestProtectInputs(t *testing.T) {
+	for _, target := range []string{"b.zip", "a.7z.002", "orphan.r00", "config/passwords.txt"} {
+		t.Run(target, func(t *testing.T) {
+			e := newFakeExtractor(t)
+			passwords := write(t, e.dir, "config/passwords.txt", "right")
+			write(t, e.dir, "a.7z.001", "0.txt "+target)
+			write(t, e.dir, "a.7z.002", "volume")
+			write(t, e.dir, "orphan.r00", "orphan")
+			write(t, e.dir, "b.zip", "next.txt")
+			if code := run([]string{e.dir, e.binPath, passwords}); code != exitFailed {
+				t.Fatalf("exit code = %d, want failure", code)
+			}
+			assertContent(t, e.dir, "config/passwords.txt", "right")
+			assertContent(t, e.dir, "a.7z.002", "volume")
+			assertContent(t, e.dir, "orphan.r00", "orphan")
+			assertContent(t, e.dir, "b.zip", "next.txt")
+			assertContent(t, e.dir, "next.txt", "extracted")
+			if _, err := os.Stat(filepath.Join(e.dir, "0.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected partial output: %v", err)
+			}
+			assertNoTempDirs(t, e.dir)
+		})
+	}
+}
+
+func TestKeepUnconfirmedVolumes(t *testing.T) {
+	e := newFakeExtractor(t)
+	passwords := write(t, t.TempDir(), "passwords.txt", "right")
+	files := []string{
+		"a.zip", "a.z01", "a.z02",
+		"b.part1.rar", "b.part01.rar", "b.part02.rar",
+		"c.7z.001", "c.7z.003",
+		"d.7z.001", "d.7z.002", "d.7z.003",
+	}
+	for _, name := range files {
+		write(t, e.dir, name, "data.txt")
+	}
+	if code := run([]string{e.dir, e.binPath, passwords, "true"}); code != exitOK {
+		t.Fatalf("exit code = %d", code)
+	}
+	for _, name := range files {
+		assertContent(t, e.dir, name, "data.txt")
+	}
+	assertContent(t, e.dir, "data.txt", "extracted")
+}
