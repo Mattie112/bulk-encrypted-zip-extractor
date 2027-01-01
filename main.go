@@ -94,11 +94,16 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 	}
 
 	inputs := []string{binPath, cfg.passwordPath}
-	var names []string
+	var archives []string
 	for _, entry := range entries {
-		if set, _ := classify(entry.Name()); !entry.IsDir() && set != "" {
-			inputs = append(inputs, filepath.Join(cfg.dir, entry.Name()))
-			names = append(names, entry.Name())
+		isArchive, first := classify(entry.Name())
+		if entry.IsDir() || !isArchive {
+			continue
+		}
+		file := filepath.Join(cfg.dir, entry.Name())
+		inputs = append(inputs, file)
+		if first {
+			archives = append(archives, file)
 		}
 	}
 
@@ -107,8 +112,7 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 		timeout: 300 * time.Second, inputs: inputs,
 	}
 	failed := 0
-	for _, a := range findArchives(names) {
-		file := filepath.Join(cfg.dir, a.name)
+	for _, file := range archives {
 		fmt.Println("Starting the extraction of: " + file)
 		used, err := e.extract(ctx, file)
 		if ctx.Err() != nil {
@@ -121,21 +125,16 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 		}
 		fmt.Printf("Extract complete of %s with password `%s`\n", file, used)
 		if cfg.del {
-			if a.canDelete() {
-				fmt.Println("Extract OK, removing file")
-				deleteArchive(cfg.dir, a)
-			} else {
-				fmt.Printf("Keeping %s: ambiguous volume set\n", file)
-			}
+			fmt.Println("Extract OK, removing file")
+			deleteArchive(file)
 		}
 		fmt.Printf("Extract succeeded of file %s\n", file)
 	}
 	return failed, nil
 }
 
-func deleteArchive(dir string, a archive) {
-	for _, name := range append([]string{a.name}, a.otherVolumes...) {
-		file := filepath.Join(dir, name)
+func deleteArchive(first string) {
+	for _, file := range volumes(first) {
 		if err := os.Remove(file); err != nil {
 			fmt.Printf("Could not delete %s, will continue: %v\n", file, err)
 		}

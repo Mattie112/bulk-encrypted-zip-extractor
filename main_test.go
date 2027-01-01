@@ -158,26 +158,6 @@ func TestProtectInputs(t *testing.T) {
 	}
 }
 
-func TestKeepAmbiguousVolumes(t *testing.T) {
-	e := newFakeExtractor(t)
-	passwords := write(t, t.TempDir(), "passwords.txt", "right")
-	files := []string{
-		"b.part1.rar", "b.part01.rar", "b.part02.rar",
-		"c.7z.001", "c.7z.003",
-		"d.part01.rar", "d.part2.rar",
-	}
-	for _, name := range files {
-		write(t, e.dir, name, "data.txt")
-	}
-	if code := run([]string{e.dir, e.binPath, passwords, "true"}); code != exitOK {
-		t.Fatalf("exit code = %d", code)
-	}
-	for _, name := range files {
-		assertContent(t, e.dir, name, "data.txt")
-	}
-	assertContent(t, e.dir, "data.txt", "extracted")
-}
-
 func TestDeleteMultipartArchives(t *testing.T) {
 	e := newFakeExtractor(t)
 	passwords := write(t, t.TempDir(), "passwords.txt", "right")
