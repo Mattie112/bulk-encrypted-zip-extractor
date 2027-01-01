@@ -1,30 +1,63 @@
 package main
 
 import (
-	"reflect"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
-func TestFindArchives(t *testing.T) {
-	tests := map[string]struct {
-		names []string
-		want  []archive
-	}{
-		"plain, any case":    {[]string{"a.zip", "b.RAR", "c.7z"}, []archive{{name: "a.zip"}, {name: "b.RAR"}, {name: "c.7z"}}},
-		"two extensions":     {[]string{"x.zip.7z"}, []archive{{name: "x.zip.7z"}}},
-		"not an archive":     {[]string{"n.zip.txt", "zip", "a.zipx", "photo.jpg"}, nil},
-		"numbered volumes":   {[]string{"a.7z.001", "a.7z.002", "a.7z.010"}, []archive{{name: "a.7z.001", otherVolumes: []string{"a.7z.002", "a.7z.010"}}}},
-		"rar parts":          {[]string{"a.part01.rar", "a.part02.rar"}, []archive{{name: "a.part01.rar", otherVolumes: []string{"a.part02.rar"}}}},
-		"old rar volumes":    {[]string{"a.r00", "a.r01", "a.rar"}, []archive{{name: "a.rar", otherVolumes: []string{"a.r00", "a.r01"}}}},
-		"split zip":          {[]string{"a.z01", "a.zip"}, []archive{{name: "a.zip", otherVolumes: []string{"a.z01"}}}},
-		"first is missing":   {[]string{"a.7z.002", "b.part2.rar", "c.r00"}, nil},
-		"same name, no mix":  {[]string{"a.7z", "a.r00", "a.zip"}, []archive{{name: "a.7z"}, {name: "a.zip"}}},
-		"plain and numbered": {[]string{"a.zip", "a.zip.001", "a.zip.002"}, []archive{{name: "a.zip"}, {name: "a.zip.001", otherVolumes: []string{"a.zip.002"}}}},
+func TestClassify(t *testing.T) {
+	type result struct{ isArchive, first bool }
+	var (
+		open  = result{true, true}
+		other = result{true, false}
+		none  = result{false, false}
+	)
+	tests := map[string]result{
+		"a.zip": open, "b.RAR": open, "c.7z": open, "x.zip.7z": open,
+		"a.7z.001": open, "a.7z.002": other, "a.zip.010": other,
+		"a.part1.rar": open, "a.part01.rar": open, "a.part2.rar": other, "a.part10.rar": other,
+		"a.r00": other, "a.z01": other,
+		"n.zip.txt": none, "zip": none, "a.zipx": none, "photo.jpg": none,
+	}
+	for name, want := range tests {
+		isArchive, first := classify(name)
+		if got := (result{isArchive, first}); got != want {
+			t.Errorf("%s: got %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+func TestVolumes(t *testing.T) {
+	// The first file is the one to open
+	tests := map[string]struct{ files, want string }{
+		"single file":       {"a.7z a.r00 a.z01", "a.7z"},
+		"numbered":          {"a.7z.001 a.7z.002 a.7z.003", "a.7z.001 a.7z.002 a.7z.003"},
+		"rar parts":         {"a.part1.rar a.part2.rar", "a.part1.rar a.part2.rar"},
+		"old rar":           {"a.rar a.r00 a.r01 a.z01", "a.rar a.r00 a.r01"},
+		"split zip":         {"a.zip a.z01 a.z02 a.r00", "a.zip a.z01 a.z02"},
+		"upper case":        {"A.RAR A.R00", "A.RAR A.R00"},
+		"percent in name":   {"100%d.7z.001 100%d.7z.002", "100%d.7z.001 100%d.7z.002"},
+		"more digits":       {"a.part1.rar a.part01.rar a.part02.rar", "a.part1.rar"},
+		"fewer digits":      {"a.part01.rar a.part02.rar a.part1.rar", "a.part01.rar a.part02.rar"},
+		"gap":               {"a.7z.001 a.7z.003", "a.7z.001"},
+		"gap in old rar":    {"a.rar a.r00 a.r05", "a.rar a.r00"},
+		"grows to 2 digits": {"a.part1.rar a.part2.rar a.part3.rar a.part4.rar a.part5.rar a.part6.rar a.part7.rar a.part8.rar a.part9.rar a.part10.rar", "a.part1.rar a.part2.rar a.part3.rar a.part4.rar a.part5.rar a.part6.rar a.part7.rar a.part8.rar a.part9.rar a.part10.rar"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if got := findArchives(tt.names); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("got %v, want %v", got, tt.want)
+			dir := t.TempDir()
+			files := strings.Fields(tt.files)
+			for _, file := range files {
+				write(t, dir, file, "")
+			}
+			var got []string
+			for _, file := range volumes(filepath.Join(dir, files[0])) {
+				got = append(got, filepath.Base(file))
+			}
+			if want := strings.Fields(tt.want); !slices.Equal(got, want) {
+				t.Errorf("got %v, want %v", got, want)
 			}
 		})
 	}

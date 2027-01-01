@@ -9,102 +9,60 @@ import (
 )
 
 var (
-	numberedVolume = regexp.MustCompile(`(?i)^(.+\.(?:zip|7z|rar))\.(\d{3,})$`) // a.7z.001
-	rarPart        = regexp.MustCompile(`(?i)^(.+)\.part(\d+)\.rar$`)           // a.part1.rar
-	oldVolume      = regexp.MustCompile(`(?i)^(.+)\.([rz])\d{2}$`)              // a.r00, a.z01
+	numberedVolume = regexp.MustCompile(`(?i)^(.+\.(?:zip|7z|rar)\.)(\d{3,})()$`) // a.7z.001
+	rarPart        = regexp.MustCompile(`(?i)^(.+\.part)(\d+)(\.rar)$`)           // a.part1.rar
+	oldVolume      = regexp.MustCompile(`(?i)^.+\.[rz]\d{2}$`)                    // a.r00, a.z01
 )
 
-// archive is one archive to extract. 7zz reads the other volumes by itself when it
-// is given the first.
-type archive struct {
-	name         string
-	otherVolumes []string
-	ambiguous    bool
-}
-
-// findArchives picks the archives out of a list of file names. Volumes of a set
-// whose first one is missing are left out.
-func findArchives(names []string) []archive {
-	var archives []archive
-	var sets []string
-	starts := map[string]int{}
-	others := map[string][]string{}
-
-	for _, name := range names {
-		set, first := classify(name)
-		switch {
-		case set == "":
-		case first:
-			archives = append(archives, archive{name: name})
-			sets = append(sets, set)
-			starts[set]++
-		default:
-			others[set] = append(others[set], name)
-		}
-	}
-	for i := range archives {
-		archives[i].ambiguous = starts[sets[i]] > 1
-		archives[i].otherVolumes = others[sets[i]]
-	}
-	return archives
-}
-
-// classify tells which set of volumes a file belongs to, and whether it is the one
-// to open. The set is empty for anything that is not an archive.
-func classify(name string) (set string, first bool) {
+// splitNumber splits a.part01.rar into a.part, 01 and .rar. It returns nil for a
+// name without a volume number.
+func splitNumber(name string) []string {
 	if m := numberedVolume.FindStringSubmatch(name); m != nil {
-		n, err := strconv.Atoi(m[2])
-		return m[1] + "|numbered", err == nil && n == 1
+		return m[1:]
 	}
 	if m := rarPart.FindStringSubmatch(name); m != nil {
-		n, err := strconv.Atoi(m[2])
-		return m[1] + "|part", err == nil && n == 1
+		return m[1:]
 	}
-	if m := oldVolume.FindStringSubmatch(name); m != nil {
-		return m[1] + "|" + strings.ToLower(m[2]), false
-	}
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	switch strings.ToLower(ext) {
-	case ".rar":
-		return stem + "|r", true
-	case ".zip":
-		return stem + "|z", true
-	case ".7z":
-		return stem + "|7z", true
-	}
-	return "", false
+	return nil
 }
 
-func (a archive) canDelete() bool {
-	if a.ambiguous {
-		return false
+// classify tells whether a file belongs to an archive, and whether it is the one to
+// open. 7zz reads the other volumes by itself when it is given the first.
+func classify(name string) (isArchive, first bool) {
+	if m := splitNumber(name); m != nil {
+		n, err := strconv.Atoi(m[1])
+		return true, err == nil && n == 1
 	}
-	if len(a.otherVolumes) == 0 {
-		return true
+	if oldVolume.MatchString(name) {
+		return true, false
 	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".rar", ".zip", ".7z":
+		return true, true
+	}
+	return false, false
+}
 
-	pattern := numberedVolume
-	if rarPart.MatchString(a.name) {
-		pattern = rarPart
-	}
-	first := pattern.FindStringSubmatch(a.name)
-	if first == nil {
-		// Legacy .rar/.r00 and .zip/.z01 sets are grouped by basename.
-		return true
-	}
-	numbers := make(map[string]bool)
-	for _, name := range a.otherVolumes {
-		part := pattern.FindStringSubmatch(name)
-		if part == nil {
-			return false
+// volumes returns the files of an archive: the first volume and the ones that follow
+// it, up to the first missing number.
+func volumes(first string) []string {
+	files := []string{first}
+	ext := filepath.Ext(first)
+	stem := strings.TrimSuffix(first, ext)
+	m := splitNumber(first)
+	for i := 1; ; i++ {
+		var next string
+		switch {
+		case m != nil:
+			next = fmt.Sprintf("%s%0*d%s", m[0], len(m[1]), i+1, m[2])
+		case strings.EqualFold(ext, ".rar"): // a.rar, a.r00, a.r01
+			next = fmt.Sprintf("%s%s%02d", stem, ext[:2], i-1)
+		case strings.EqualFold(ext, ".zip"): // a.zip, a.z01, a.z02
+			next = fmt.Sprintf("%s%s%02d", stem, ext[:2], i)
 		}
-		numbers[part[2]] = true
-	}
-	for i := range a.otherVolumes {
-		if !numbers[fmt.Sprintf("%0*d", len(first[2]), i+2)] {
-			return false
+		if !isFile(next) {
+			return files
 		}
+		files = append(files, next)
 	}
-	return true
 }
