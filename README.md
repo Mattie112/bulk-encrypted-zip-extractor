@@ -2,6 +2,10 @@
 
 A small script that uses 7Z binary to extract multiple zip/rar/7z files getting passwords from a passwords.txt file
 
+# Download
+
+Get the binary for your system from the [releases page](https://github.com/Mattie112/bulk-encrypted-zip-extractor/releases).
+
 # Requirements
 
 - `7zz` binary from https://www.7-zip.org/download.html
@@ -25,3 +29,9 @@ The exit code is `0` if everything was extracted, `1` if something failed and `2
 Requires Go 1.27.5 or newer (Go 1.21+ downloads the right toolchain automatically).
 
 - `go build -trimpath .`
+
+# Releasing
+
+On GitHub: **Releases**, *Draft a new release*, create a tag such as `v0.1.0`, Publish. The workflow builds the binaries with the version from the tag and attaches them to the release.
+
+A tag with a suffix, such as `v0.1.0-rc1`, is marked as a pre-release.
