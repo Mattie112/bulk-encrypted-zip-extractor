@@ -1,5 +1,12 @@
 # bulk-encrypted-zip-extractor
 
+[![CI](https://github.com/Mattie112/bulk-encrypted-zip-extractor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mattie112/bulk-encrypted-zip-extractor/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FMattie112%2Fbulk-encrypted-zip-extractor%2Fbadges%2Fcoverage.json)](https://github.com/Mattie112/bulk-encrypted-zip-extractor/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Mattie112/bulk-encrypted-zip-extractor)](https://github.com/Mattie112/bulk-encrypted-zip-extractor/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Mattie112/bulk-encrypted-zip-extractor/total)](https://github.com/Mattie112/bulk-encrypted-zip-extractor/releases)
+[![Go version](https://img.shields.io/github/go-mod/go-version/Mattie112/bulk-encrypted-zip-extractor)](go.mod)
+[![License](https://img.shields.io/github/license/Mattie112/bulk-encrypted-zip-extractor)](LICENSE)
+
 A small script that uses 7Z binary to extract multiple zip/rar/7z files getting passwords from a passwords.txt file
 
 # Download
