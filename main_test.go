@@ -158,14 +158,15 @@ func TestProtectInputs(t *testing.T) {
 	}
 }
 
-func TestKeepUnconfirmedVolumes(t *testing.T) {
+func TestKeepAmbiguousVolumes(t *testing.T) {
 	e := newFakeExtractor(t)
 	passwords := write(t, t.TempDir(), "passwords.txt", "right")
 	files := []string{
 		"a.zip", "a.z01", "a.z02",
 		"b.part1.rar", "b.part01.rar", "b.part02.rar",
 		"c.7z.001", "c.7z.003",
-		"d.7z.001", "d.7z.002", "d.7z.003",
+		"d.part01.rar", "d.part2.rar",
+		"e.rar", "e.r00",
 	}
 	for _, name := range files {
 		write(t, e.dir, name, "data.txt")
@@ -177,4 +178,22 @@ func TestKeepUnconfirmedVolumes(t *testing.T) {
 		assertContent(t, e.dir, name, "data.txt")
 	}
 	assertContent(t, e.dir, "data.txt", "extracted")
+}
+
+func TestDeleteConsecutiveRARParts(t *testing.T) {
+	e := newFakeExtractor(t)
+	passwords := write(t, t.TempDir(), "passwords.txt", "right")
+	parts := []string{"a.part1.rar", "a.part2.rar", "a.part3.rar"}
+	for _, part := range parts {
+		write(t, e.dir, part, "data.txt")
+	}
+	if code := run([]string{e.dir, e.binPath, passwords, "true"}); code != exitOK {
+		t.Fatalf("exit code = %d", code)
+	}
+	assertContent(t, e.dir, "data.txt", "extracted")
+	for _, part := range parts {
+		if _, err := os.Stat(filepath.Join(e.dir, part)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("expected removal of %s, got %v", part, err)
+		}
+	}
 }

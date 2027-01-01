@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,9 +46,6 @@ func fake7zz(args []string) int {
 	}
 	if password != "right" {
 		return 2
-	}
-	if strings.HasSuffix(args[4], ".7z.001") {
-		fmt.Printf("\n--\nPath = %s\nType = Split\nVolumes = 2\n----\n", args[4])
 	}
 	return 0
 }
@@ -104,12 +100,12 @@ func TestExtractFindsPassword(t *testing.T) {
 	write(t, e.dir, "data.txt", "old")
 	write(t, e.dir, "sub/existing.txt", "keep")
 
-	result, err := e.extract(context.Background(), archive)
+	password, err := e.extract(context.Background(), archive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.password != "right" {
-		t.Errorf("password = %q, want %q", result.password, "right")
+	if password != "right" {
+		t.Errorf("password = %q, want %q", password, "right")
 	}
 	assertContent(t, e.dir, "data.txt", "extracted")
 	assertContent(t, e.dir, "sub/new.txt", "extracted")

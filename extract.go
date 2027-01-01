@@ -40,11 +40,6 @@ func (p protectedFiles) contains(info os.FileInfo) bool {
 	})
 }
 
-type extraction struct {
-	password string
-	volumes  int
-}
-
 type extractor struct {
 	inputs    protectedFiles
 	binPath   string
@@ -54,26 +49,25 @@ type extractor struct {
 }
 
 // extract tries every password and returns the one that worked.
-func (e extractor) extract(ctx context.Context, archive string) (extraction, error) {
+func (e extractor) extract(ctx context.Context, archive string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 
 	for _, password := range e.passwords {
-		var output volumeReport
-		err := e.tryPassword(ctx, archive, password, &output)
+		err := e.tryPassword(ctx, archive, password)
 		if err == nil {
-			return extraction{password: password, volumes: output.count(archive)}, nil
+			return password, nil
 		}
 		if !errors.Is(err, errRejected) {
-			return extraction{}, err
+			return "", err
 		}
 	}
-	return extraction{}, errNoPassword
+	return "", errNoPassword
 }
 
 // tryPassword extracts into a temporary directory first: 7zz truncates existing
 // files before it knows whether the password is right.
-func (e extractor) tryPassword(ctx context.Context, archive, password string, output *volumeReport) error {
+func (e extractor) tryPassword(ctx context.Context, archive, password string) error {
 	// Inside the target directory, so moving the files is a rename on one filesystem
 	tmp, err := os.MkdirTemp(e.dir, ".extracting-")
 	if err != nil {
@@ -86,7 +80,6 @@ func (e extractor) tryPassword(ctx context.Context, archive, password string, ou
 	}()
 
 	cmd := exec.CommandContext(ctx, e.binPath, "x", "-p"+password, "-o"+tmp, "-y", archive)
-	cmd.Stdout = output
 	if err := cmd.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf("gave up after %s: %w", e.timeout, ctx.Err())

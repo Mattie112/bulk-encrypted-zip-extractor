@@ -117,7 +117,7 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 	for _, a := range findArchives(names) {
 		file := filepath.Join(cfg.dir, a.name)
 		fmt.Println("Starting the extraction of: " + file)
-		result, err := e.extract(ctx, file)
+		used, err := e.extract(ctx, file)
 		if ctx.Err() != nil {
 			return failed, errors.New("interrupted")
 		}
@@ -126,12 +126,12 @@ func extractAll(ctx context.Context, cfg config) (int, error) {
 			failed++
 			continue
 		}
-		fmt.Printf("Extract complete of %s with password `%s`\n", file, result.password)
+		fmt.Printf("Extract complete of %s with password `%s`\n", file, used)
 		if cfg.del {
-			if a.canDelete(result.volumes) {
+			if a.canDelete() {
 				deleteArchive(cfg.dir, a)
 			} else {
-				fmt.Printf("Keeping %s: ambiguous or unconfirmed volume set\n", file)
+				fmt.Printf("Keeping %s: ambiguous volume set\n", file)
 			}
 		}
 		fmt.Printf("Extract succeeded of file %s\n", file)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -73,4 +74,38 @@ func classify(name string) (set string, first bool) {
 		return stem + "|7z", true
 	}
 	return "", false
+}
+
+// A plain ZIP or RAR may be unrelated to nearby .z01 or .r00 files.
+// Only clean up multipart sets with explicit, consecutive part numbers.
+func (a archive) canDelete() bool {
+	if a.ambiguous {
+		return false
+	}
+	if len(a.otherVolumes) == 0 {
+		return true
+	}
+
+	pattern := numberedVolume
+	if rarPart.MatchString(a.name) {
+		pattern = rarPart
+	}
+	first := pattern.FindStringSubmatch(a.name)
+	if first == nil {
+		return false
+	}
+	numbers := make(map[string]bool)
+	for _, name := range a.otherVolumes {
+		part := pattern.FindStringSubmatch(name)
+		if part == nil {
+			return false
+		}
+		numbers[part[2]] = true
+	}
+	for i := range a.otherVolumes {
+		if !numbers[fmt.Sprintf("%0*d", len(first[2]), i+2)] {
+			return false
+		}
+	}
+	return true
 }

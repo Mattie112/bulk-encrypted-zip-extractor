@@ -14,7 +14,7 @@ Get the binary for your system from the [releases page](https://github.com/Matti
 
 - `./bulk-encrypted-zip-extractor <dir_with_archives> <path_to_7zz> <path_to_passwords.txt> [true|false]`
 
-The last argument is optional: `true` deletes successfully extracted archives. If several files appear to belong together, deletion requires a unique first volume, consecutive names and a matching volume count in the 7-Zip extraction report. Ambiguous sets and sets with missing or unrecognized volume metadata are kept with a warning.
+The last argument is optional: `true` deletes successfully extracted archives. Multipart cleanup uses filenames only. A single first volume and consecutive, consistently numbered parts (like `.7z.001` or `.part1.rar`) are required. The tool keeps ambiguous sets, including `.zip` with `.z01` and `.rar` with `.r00`, and prints a warning.
 
 - If `<path_to_7zz>` does not exist, `7zz` is looked up in your `PATH` and then in `<dir_with_archives>`.
 - `passwords.txt` holds one password per line. The last line is tried first, and no password is tried last.
