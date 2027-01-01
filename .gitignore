@@ -1,1 +1,13 @@
 .idea
+
+# Build output
+/bulk-encrypted-zip-extractor
+*.exe
+/dist/
+
+# Local 7-Zip binary
+/7zz
+
+# Never commit real passwords
+/password.txt
+/passwords.txt
